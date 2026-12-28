@@ -1,0 +1,8 @@
+.build/
+dist/
+*.xcodeproj
+.DS_Store
+.tokenbar-build.*
+*.zip
+DESIGN.md
+INVARIANTS.md
