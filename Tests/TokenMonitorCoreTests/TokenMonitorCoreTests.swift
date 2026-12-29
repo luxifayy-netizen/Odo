@@ -24,6 +24,14 @@ final class TokenMonitorCoreTests: XCTestCase {
         XCTAssertNotNil(events[0].costUSD)
     }
 
+    func testZstdTimeoutScalesWithCompressedSizeWithinBounds() {
+        let mib = 1024 * 1024
+        XCTAssertEqual(ZstdDecompressor.timeoutSeconds(forCompressedBytes: 0), 20)
+        XCTAssertEqual(ZstdDecompressor.timeoutSeconds(forCompressedBytes: 320 * mib), 20)
+        XCTAssertEqual(ZstdDecompressor.timeoutSeconds(forCompressedBytes: 2432 * mib), 152)
+        XCTAssertEqual(ZstdDecompressor.timeoutSeconds(forCompressedBytes: 4096 * mib), 240)
+    }
+
     func testCodexParserComputesMonotonicDeltaAndSkipsDuplicateTokenCounts() {
         let sample = """
         {"timestamp":"2026-12-26T02:00:00Z","type":"session_meta","payload":{"cwd":"/Users/dev/token_monitor","model":"gpt-5.3-codex"}}
