@@ -17,6 +17,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var alertPanel: NSPanel?
     private var alertDismissTask: Task<Void, Never>?
     private var buttonAppearanceObs: NSKeyValueObservation?
+    private var lastMenuBarDark: Bool?
     private var cancellables = Set<AnyCancellable>()
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -64,12 +65,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         btn.imagePosition = .imageOnly; btn.target = self; btn.action = #selector(handleStatusItemClick(_:))
         btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
         buttonAppearanceObs = btn.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.updateStatusBarButton() }
+            // AppKit can emit effectiveAppearance while drawing its status-item replicas.
+            // Replacing the image for each event causes an endless redraw loop.
+            Task { @MainActor [weak self] in
+                guard let self, let button = self.statusItem?.button,
+                      button.image?.isTemplate != true else { return }
+                let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                guard self.lastMenuBarDark != dark else { return }
+                self.updateStatusBarButton()
+            }
         }
     }
 
     public func updateStatusBarButton() {
         guard let btn = statusItem?.button else { return }
+        lastMenuBarDark = btn.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         btn.toolTip = L10n.tr("Odo — Click to open panel, right-click for menu", "Odo — 左键打开面板，右键更多操作", lang: store.lang)
         btn.image = StatusBarRenderer.renderStatusImage(preferences: store.preferences, quotas: store.quotas, extraProviders: store.extraProviders, ledger: store.ledger, appearance: btn.effectiveAppearance)
     }
