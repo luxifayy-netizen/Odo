@@ -150,6 +150,39 @@ final class NativeAgyxAndRelayTests: XCTestCase {
 
     // MARK: - Milestone 2: Native Codex App-Server Parser & Claude Rate-Limit Scanner
 
+    func testCodexWeeklyOnlyPrimary() {
+        let payload = #"{"rateLimits":{"primary":{"windowDurationMins":10080,"usedPercent":37,"resetsAt":1800600000},"secondary":null}}"#
+        let now = Date(timeIntervalSince1970: 1800000000)
+        let result = CodexAppServerActor.parseRateLimitsPayload(Data(payload.utf8), now: now)
+        XCTAssertNil(result?.fiveHour)
+        XCTAssertEqual(result?.weekly?.usedPercent, 37)
+        XCTAssertEqual(result?.weekly?.durationSeconds, 604800)
+        XCTAssertEqual(result?.weekly?.resetsAt, Date(timeIntervalSince1970: 1800600000))
+    }
+
+    func testCodexDurationBeatsSlotOrder() {
+        let payload = #"{"primary":{"windowDurationMins":10080,"usedPercent":25},"secondary":{"windowDurationMins":300,"usedPercent":60}}"#
+        let result = CodexAppServerActor.parseRateLimitsPayload(Data(payload.utf8))
+        XCTAssertEqual(result?.fiveHour?.usedPercent, 60)
+        XCTAssertEqual(result?.weekly?.usedPercent, 25)
+    }
+
+    func testCodexExpiresWeeklyPrimaryWithoutDiscardingFiveHourSecondary() {
+        let payload = #"{"primary":{"windowDurationMins":10080,"usedPercent":100,"resetsAt":1800000000},"secondary":{"windowDurationMins":300,"usedPercent":42,"resetsAt":1800003600}}"#
+        let now = Date(timeIntervalSince1970: 1800000000)
+        let result = CodexAppServerActor.parseRateLimitsPayload(Data(payload.utf8), now: now)
+        XCTAssertNil(result?.weekly)
+        XCTAssertEqual(result?.fiveHour?.usedPercent, 42)
+        XCTAssertEqual(result?.fiveHour?.durationSeconds, 18000)
+    }
+
+    func testCodexDoesNotMislabelUnknownDuration() {
+        let payload = #"{"primary":{"windowDurationMins":1440,"usedPercent":17},"secondary":{"windowDurationMins":null,"usedPercent":18}}"#
+        let result = CodexAppServerActor.parseRateLimitsPayload(Data(payload.utf8))
+        XCTAssertNil(result?.fiveHour)
+        XCTAssertEqual(result?.weekly?.usedPercent, 18)
+    }
+
     func testCodexAppServerRateLimitsParserAndExpiredWindowFiltering() {
         let now = Date(timeIntervalSince1970: 1_798_300_000)
         let future5h = Int(now.addingTimeInterval(7200).timeIntervalSince1970)

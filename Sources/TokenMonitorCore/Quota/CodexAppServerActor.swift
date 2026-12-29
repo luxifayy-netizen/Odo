@@ -239,10 +239,23 @@ public actor CodexAppServerActor {
     public static func parseRateLimitsPayload(_ data: Data, nearThreshold: Double = 90.0, warnThreshold: Double = 75.0, now: Date = Date()) -> CodexRateLimitResult? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let rl = (root["rateLimits"] as? [String: Any]) ?? root
-        let primary = rl["primary"] as? [String: Any], secondary = rl["secondary"] as? [String: Any]
-        let fiveReset = DateParsing.parseDateAny(primary?["resetsAt"]), weekReset = DateParsing.parseDateAny(secondary?["resetsAt"])
-        let fivePct = (fiveReset != nil && fiveReset! <= now) ? nil : (primary?["usedPercent"] as? NSNumber)?.doubleValue
-        let weekPct = (weekReset != nil && weekReset! <= now) ? nil : (secondary?["usedPercent"] as? NSNumber)?.doubleValue
+        // Some subscriptions return a single weekly window in the primary slot.
+        // Use slot order only for legacy payloads missing the duration.
+        let primary = rl["primary"] as? [String: Any]
+        let secondary = rl["secondary"] as? [String: Any]
+        let windows = [primary, secondary].compactMap { $0 }
+        func matching(_ minutes: Int, legacy: [String: Any]?) -> [String: Any]? {
+            if let explicit = windows.first(where: {
+                ($0["windowDurationMins"] as? Int) == minutes
+            }) { return explicit }
+            guard legacy?["windowDurationMins"] == nil || legacy?["windowDurationMins"] is NSNull else { return nil }
+            return legacy
+        }
+        let five = matching(5 * 60, legacy: primary)
+        let week = matching(7 * 24 * 60, legacy: secondary)
+        let fiveReset = DateParsing.parseDateAny(five?["resetsAt"]), weekReset = DateParsing.parseDateAny(week?["resetsAt"])
+        let fivePct = (fiveReset != nil && fiveReset! <= now) ? nil : (five?["usedPercent"] as? NSNumber)?.doubleValue
+        let weekPct = (weekReset != nil && weekReset! <= now) ? nil : (week?["usedPercent"] as? NSNumber)?.doubleValue
         guard fivePct != nil || weekPct != nil else { return nil }
         let fiveWin = fivePct.map { QuotaWindow(label: "5h", durationSeconds: 5 * 3600, usedPercent: $0, resetsAt: fiveReset, nearThreshold: nearThreshold, warnThreshold: warnThreshold, now: now) }
         let weekWin = weekPct.map { QuotaWindow(label: "7d", durationSeconds: 7 * 86_400, usedPercent: $0, resetsAt: weekReset, limitHit: $0 >= 100.0, nearThreshold: nearThreshold, warnThreshold: warnThreshold, now: now) }
